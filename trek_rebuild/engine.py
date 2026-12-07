@@ -73,6 +73,9 @@ ELE_ANCHOR_S = 20      # не чаще раза в столько секунд
 ELE_ANCHOR_RES_M = 3.0  # якорь — только где барометр в этой точке сам сходится с трассой
 ELE_GAIN = 0.75        # высота должна сойтись хотя бы на четверть лучше, чем по шагомеру
 ELE_RMS_MAX = 6.0      # и не хуже этого, иначе барометр или трасса не те
+ELE_PACE_WINDOW_S = 300  # высотная привязка не должна резко менять профиль хода часов
+ELE_PACE_STEP_S = 60
+ELE_PACE_TOLERANCE = 0.25  # допускаем до ±25% изменения дистанции на 5-минутном окне
 
 TIMER_START = 0
 TIMER_STOPS = {1, 4, 8, 9}        # stop, stop_all, stop_disable, stop_disable_all
@@ -712,10 +715,22 @@ def rebuild(fits, gpx, distance='track', reverse=False, keep_spikes=False, ignor
         mv[x] = acc
     L = positions(recs, anc, mv, distance)
     if ele and distance != 'sensor':
+        ele_log_start = len(log)
         extra = ele_anchors(recs, anc, L, mv, poly, cum, log, notes)
         if extra:
-            anc = sorted(set(anc) | set(extra))
-            L = positions(recs, anc, mv, distance)
+            candidate_anc = sorted(set(anc) | set(extra))
+            candidate = positions(recs, candidate_anc, mv, distance)
+            pace_range = _ele_pace_range(L, candidate, mv)
+            if pace_range and (pace_range[0] < 1 - ELE_PACE_TOLERANCE or
+                               pace_range[1] > 1 + ELE_PACE_TOLERANCE):
+                del log[ele_log_start:]
+                notes.append(
+                    'привязка по высоте пропущена: на 5-минутных окнах она меняет пройденную часть '
+                    f'трассы на {(pace_range[0] - 1) * 100:+.0f}…{(pace_range[1] - 1) * 100:+.0f}% '
+                    'от профиля часов (допуск ±25%) — оставлено распределение по часам')
+            else:
+                anc = candidate_anc
+                L = candidate
 
     # ── ступеньки ──
     cap = SPEED_CAP.get(pieces[0]['sport'], SPEED_CAP_DEFAULT)
@@ -820,6 +835,32 @@ def positions(recs, anc, mv, distance):
 def _median(xs):
     xs = sorted(xs)
     return xs[len(xs) // 2]
+
+
+def _ele_pace_range(base, candidate, mv):
+    """Диапазон локального изменения продвижения из-за высотных якорей.
+
+    Сравниваем 5-минутные окна с исходным профилем, по которому уже шло
+    восстановление. Это не даёт неоднозначному совпадению высот резко менять
+    километровый темп. Малые окна и остановки без достаточного движения пропускаем.
+    """
+    if not mv or mv[-1] < ELE_PACE_WINDOW_S:
+        return None
+    end = int(mv[-1] - ELE_PACE_WINDOW_S)
+    starts = list(range(0, end + 1, ELE_PACE_STEP_S))
+    if not starts or starts[-1] != end:
+        starts.append(end)
+    ratios = []
+    for start in starts:
+        a = bisect.bisect_left(mv, start)
+        b = bisect.bisect_left(mv, start + ELE_PACE_WINDOW_S)
+        if a >= len(mv) or b >= len(mv):
+            continue
+        base_m = base[b] - base[a]
+        if base_m < 100:
+            continue
+        ratios.append((candidate[b] - candidate[a]) / base_m)
+    return (min(ratios), max(ratios)) if ratios else None
 
 
 def ele_anchors(recs, anc, L, mv, poly, cum, log, notes):
