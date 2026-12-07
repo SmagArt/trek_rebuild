@@ -72,6 +72,9 @@ ELE_GRADE = 0.04       # якорь — только где трасса идё�
 ELE_ANCHOR_S = 20      # не чаще раза в столько секунд
 ELE_ANCHOR_RES_M = 3.0  # якорь — только где барометр в этой точке сам сходится с трассой
 ELE_GAIN = 0.75        # высота должна сойтись хотя бы на четверть лучше, чем по шагомеру
+ELE_PACE_WIN_S = 300   # предохранитель: окно движения, в котором сравниваем ход
+ELE_PACE_MAX = 0.25    # якоря высоты не должны менять ход в окне больше чем на 25 %
+ELE_PACE_MIN_M = 100   # окно, где по шагомеру прошли меньше, — стояние, не сравниваем
 ELE_RMS_MAX = 6.0      # и не хуже этого, иначе барометр или трасса не те
 
 TIMER_START = 0
@@ -714,8 +717,17 @@ def rebuild(fits, gpx, distance='track', reverse=False, keep_spikes=False, ignor
     if ele and distance != 'sensor':
         extra = ele_anchors(recs, anc, L, mv, poly, cum, log, notes)
         if extra:
-            anc = sorted(set(anc) | set(extra))
-            L = positions(recs, anc, mv, distance)
+            anc2 = sorted(set(anc) | set(extra))
+            L2 = positions(recs, anc2, mv, distance)
+            worst = ele_pace_change(L, L2, mv)
+            if worst is not None and abs(worst[0]) > ELE_PACE_MAX:
+                log.append(f'Привязка по высоте отклонена: в окне {hm(recs[worst[1]]["ts"])}–'
+                           f'{hm(recs[worst[2]]["ts"])} темп менялся бы на {worst[0] * 100:+.0f} % '
+                           f'(предел ±{ELE_PACE_MAX * 100:.0f} % за {ELE_PACE_WIN_S // 60} мин)')
+                notes.append('высота часов перекраивала темп сильнее, чем позволяет шагомер, — '
+                             'привязка по высоте отключена, сплиты по шагомеру')
+            else:
+                anc, L = anc2, L2
 
     # ── ступеньки ──
     cap = SPEED_CAP.get(pieces[0]['sport'], SPEED_CAP_DEFAULT)
@@ -815,6 +827,28 @@ def positions(recs, anc, mv, distance):
                 f_ = (mv[x] - ta) / (tb - ta) if tb > ta else 0.0
             L[x] = La + (Lb - La) * min(max(f_, 0.0), 1.0)
     return L
+
+
+def ele_pace_change(L0, L1, mv):
+    """Самое сильное изменение хода от якорей высоты: в скользящих окнах по
+    ELE_PACE_WIN_S секунд движения сравниваем метры по шагомеру (L0) и с якорями (L1).
+    Возвращает (доля, начало, конец) худшего окна или None, если сравнивать нечего."""
+    n = len(mv)
+    worst, y = None, 0
+    for x in range(n):
+        if y < x:
+            y = x
+        while y < n - 1 and mv[y] - mv[x] < ELE_PACE_WIN_S:
+            y += 1
+        if mv[y] - mv[x] < ELE_PACE_WIN_S:
+            break
+        d0 = L0[y] - L0[x]
+        if d0 < ELE_PACE_MIN_M:
+            continue
+        r = (L1[y] - L1[x]) / d0 - 1.0
+        if worst is None or abs(r) > abs(worst[0]):
+            worst = (r, x, y)
+    return worst
 
 
 def _median(xs):
