@@ -1,9 +1,9 @@
 // Фоновый поток: Pyodide + движок trek_rebuild. Страница не подвисает,
 // пока Python грузится (~10 МБ при первом заходе) и считает.
 const PYODIDE = 'https://cdn.jsdelivr.net/pyodide/v0.27.7/full/';
-const PKG = ['__init__.py', 'fit.py', 'geo.py', 'engine.py', 'routes.py', 'web.py', 'convert.py',
+const PKG = ['__init__.py', 'fit.py', 'geo.py', 'engine.py', 'routes.py', 'web.py', 'convert.py', 'treadmill.py',
              'routes/naberezhnaya.gpx', 'routes/coferan.gpx', 'routes/gorny_krug.gpx'];
-const VERSION = '15';   // поднимать при смене файлов пакета — сбрасывает кэш браузера
+const VERSION = '16';   // поднимать при смене файлов пакета — сбрасывает кэш браузера
 
 importScripts(PYODIDE + 'pyodide.js');
 
