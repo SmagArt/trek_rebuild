@@ -134,6 +134,12 @@ if (window.METRIKA_ID) {
     <div class="tabs" role="tablist">
       <button role="tab" data-tab="own" aria-selected="true">Свой трек</button>
       <button role="tab" data-tab="preset" aria-selected="false">Готовые трассы · Воронеж</button>
+      <button role="tab" data-tab="treadmill" aria-selected="false">Дорожка</button>
+    </div>
+    <div class="panel hidden" data-panel="treadmill">
+      <p class="fine">Трек не нужен. Жми круг на часах при каждой смене скорости ленты и впиши скорость каждого круга по порядку: км/ч (13.3 или 13,3) или темп на км (4:30), через пробел. Метры лягут по ленте с разгоном, пульс и каденс останутся от часов. Не совпадёт число кругов — покажу, какие круги в файле.</p>
+      <label class="opt"><span>Скорости по кругам<br><input type="text" id="tmSpeeds" placeholder="10 13.3 5 13.3 10 13.3" style="width:100%;font:inherit;padding:6px 8px;border-radius:8px;border:1px solid var(--line)"></span></label>
+      <label class="opt"><span>Разгон ленты 0→10 км/ч, с:&nbsp;<input type="number" id="tmRamp" value="14" min="0" max="60" step="1" style="width:5em;font:inherit"><small>0 — скорость меняется мгновенно.</small></span></label>
     </div>
     <div class="panel hidden" data-panel="preset">
       <label class="opt"><input type="radio" name="preset" value="coferan_cw" checked> <span>Коферан, по часовой<small>Беговой круг 10,1 км.</small></span></label>
@@ -216,6 +222,6 @@ if (window.METRIKA_ID) {
 </main>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

@@ -9,7 +9,7 @@ import io
 import json
 import zipfile
 
-from . import convert, engine, routes
+from . import convert, engine, routes, treadmill
 
 
 def _expand(files):
@@ -60,6 +60,16 @@ def run(files, gpx_name, gpx_data, opts_json):
         fits, gpx_in_zip, converted = _expand(files)
         if not fits:
             raise engine.RebuildError('Нет файла тренировки — нужен FIT, GPX или TCX с часов (или ZIP из Garmin/Strava).')
+        if o.get('treadmill') is not None:
+            if len(fits) != 1:
+                raise engine.RebuildError('Для дорожки — один файл тренировки.')
+            try:
+                data, rep = treadmill.rebuild(fits[0][1], treadmill.parse_speeds(o['treadmill']),
+                                              float(o.get('ramp') or treadmill.DEFAULT_RAMP_S))
+            except treadmill.TreadmillError as e:
+                raise engine.RebuildError(str(e)) from None
+            rep['source'] = fits[0][0]
+            return json.dumps(rep, ensure_ascii=False), data
         params = dict(distance=o.get('distance', 'track'), ignore_gps=bool(o.get('ignore_gps')),
                       keep_live=bool(o.get('keep_live')),
                       laps=o.get('laps', 'auto'))

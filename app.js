@@ -1,6 +1,6 @@
 // Страница trek_rebuild: сбор файлов и настроек, вызов воркера, отчёт и карта.
 const $ = (id) => document.getElementById(id);
-const worker = new Worker('worker.js?v=14');
+const worker = new Worker('worker.js?v=16');
 const state = { fits: [], gpx: null, ready: false, busy: false, url: null, map: null };
 
 // ── файлы ───────────────────────────────────────────────────────────────────
@@ -54,7 +54,7 @@ dropZone($('dropGpx'), $('gpxInput'), async (files) => {
 let tab = 'own';
 
 function route() {
-  if (tab === 'own') return '';
+  if (tab === 'own' || tab === 'treadmill') return '';
   return document.querySelector('input[name="preset"]:checked').value;
 }
 
@@ -68,21 +68,29 @@ document.querySelectorAll('[role="tab"]').forEach((b) => {
 });
 
 function update() {
-  const own = route() === '';
+  const own = route() === '' && tab !== 'treadmill';
   const okFiles = state.fits.length > 0;
-  const okRoute = !own || state.gpx;
+  const okRoute = tab === 'treadmill' ? $('tmSpeeds').value.trim() !== '' : (!own || state.gpx);
   $('go').disabled = !state.ready || state.busy || !okFiles || !okRoute;
   if (state.ready && !state.busy) {
-    $('status').textContent = !okFiles ? 'Добавь файл тренировки' : !okRoute ? 'Загрузи свой трек (GPX)' : '';
+    $('status').textContent = !okFiles ? 'Добавь файл тренировки' : !okRoute ? (tab === 'treadmill' ? 'Впиши скорости по кругам' : 'Загрузи свой трек (GPX)') : '';
   }
 }
 
 // ── расчёт ──────────────────────────────────────────────────────────────────
 
+$('tmSpeeds').oninput = update;
+
 $('go').onclick = () => {
   state.busy = true;
   update();
   $('status').textContent = 'Считаю…';
+  if (tab === 'treadmill') {
+    goal('run', { route: 'treadmill' });
+    worker.postMessage({ type: 'run', files: state.fits, gpx: null,
+      opts: { treadmill: $('tmSpeeds').value, ramp: Number($('tmRamp').value) } });
+    return;
+  }
   const own = route() === '';
   goal('run', { route: route() || 'own', distance: document.querySelector('input[name="dist"]:checked').value });
   worker.postMessage({
@@ -143,6 +151,8 @@ function show(rep, bytes) {
   }
   $('status').textContent = '';
   box.classList.remove('hidden');
+  $('map').classList.toggle('hidden', rep.mode === 'treadmill');
+  if (rep.mode === 'treadmill') { showTreadmill(rep, bytes); return; }
   $('resTitle').textContent = `Готово · ${rep.date}, ${rep.start.slice(0, 5)}`;
   const changed = rep.watch_km > 0 && Math.abs(rep.watch_km - rep.result_km) >= 0.01;
   $('big').innerHTML = `
@@ -172,6 +182,28 @@ function show(rep, bytes) {
 
   drawMap(rep);
   box.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function showTreadmill(rep, bytes) {
+  $('resTitle').textContent = 'Готово · дорожка';
+  const changed = rep.watch_km > 0 && Math.abs(rep.watch_km - rep.result_km) >= 0.01;
+  $('big').innerHTML = `
+    <div><span>Дистанция</span><strong>${km(rep.result_km)} км</strong>${changed ? ` <s>${km(rep.watch_km)}</s>` : ''}</div>
+    <div><span>Темп</span><strong>${rep.pace}</strong> /км</div>
+    <div><span>Время</span><strong>${rep.timer || '—'}</strong></div>`;
+  const ul = $('msgs');
+  ul.innerHTML = '';
+  rep.laps_table.forEach((r) => addMsg(ul, 'n',
+    `${r.n}. ${r.time} · ${String(r.kmh).replace('.', ',')} км/ч · ${r.m} м · ${r.pace}/км` + (r.hr ? ` · пульс ${r.hr}` : '')));
+  rep.notes.forEach((t) => addMsg(ul, 'n', t));
+  $('lapsInfo').textContent = `Разгон ленты 0→10 км/ч за ${rep.ramp_s} с. Круги — по кнопке часов.`;
+  if (state.url) URL.revokeObjectURL(state.url);
+  state.url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const a = $('download');
+  a.href = state.url;
+  a.download = rep.source.replace(/\.(fit|zip|gpx|tcx)$/i, '') + '_treadmill.fit';
+  a.onclick = () => goal('downloaded');
+  $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
 function addMsg(ul, cls, text) {
